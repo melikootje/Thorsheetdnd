@@ -1,14 +1,15 @@
 package dev.luniko.thorsheet.ui
 
-import android.app.Application
 import android.content.Context
 import android.net.Uri
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import dev.luniko.thorsheet.ScreenBus
-import dev.luniko.thorsheet.ThorSheetApp
+import dev.luniko.thorsheet.auth.AuthManager
 import dev.luniko.thorsheet.auth.NotSignedInException
+import dev.luniko.thorsheet.data.ArchivistRepository
 import dev.luniko.thorsheet.data.CharacterSummary
+import dev.luniko.thorsheet.data.CompendiumRepository
+import dev.luniko.thorsheet.data.Details
+import dev.luniko.thorsheet.data.DetailsLoader
 import dev.luniko.thorsheet.data.LoadedCharacter
 import dev.luniko.thorsheet.data.PcEdit
 import dev.luniko.thorsheet.data.PcYaml
@@ -16,7 +17,10 @@ import dev.luniko.thorsheet.data.Sheet
 import dev.luniko.thorsheet.dice.Advantage
 import dev.luniko.thorsheet.dice.Dice
 import dev.luniko.thorsheet.dice.Roll
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,40 +39,48 @@ data class PanelState(
     val selectedId: String? = null,
     val character: LoadedCharacter? = null,
     val sheet: Sheet? = null,
+    val details: Details? = null,
+    val detailsLoading: Boolean = false,
     val slotTotals: Map<Int, Int> = emptyMap(),
     val rolls: List<Roll> = emptyList(),
     val advantage: Advantage = Advantage.NORMAL,
-    val reloadTopAfterSave: Boolean = false,
 )
 
-class PanelViewModel(app: Application) : AndroidViewModel(app) {
-    private val thor = app as ThorSheetApp
-    private val repo = thor.repo
-    private val auth = thor.auth
-    private val prefs = app.getSharedPreferences("panel", Context.MODE_PRIVATE)
+/**
+ * One live session shared by both screens: the signed-in account, the open character,
+ * pending edits and the roll log. The top sheet and the bottom panel both read it.
+ */
+class Session(
+    context: Context,
+    private val auth: AuthManager,
+    private val repo: ArchivistRepository,
+    private val compendium: CompendiumRepository,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val prefs = context.getSharedPreferences("panel", Context.MODE_PRIVATE)
 
     private val _state = MutableStateFlow(
-        PanelState(
-            signedIn = auth.signedIn.value,
-            selectedId = prefs.getString("selected", null),
-            reloadTopAfterSave = prefs.getBoolean("reloadTop", false),
-        )
+        PanelState(signedIn = auth.signedIn.value, selectedId = prefs.getString("selected", null))
     )
     val state: StateFlow<PanelState> = _state
 
     private val queue = mutableListOf<PcEdit>()
     private var localPc: MutableMap<String, Any?>? = null
     private var saveJob: Job? = null
+    private var detailsJob: Job? = null
     private val saveLock = Mutex()
 
     init {
-        viewModelScope.launch {
+        scope.launch {
             auth.signedIn.collect { signed ->
                 _state.update { it.copy(signedIn = signed) }
-                if (signed) refresh()
+                if (signed && _state.value.character == null) refresh()
             }
         }
     }
+
+    /** For screenshot tests only. */
+    internal fun replaceStateForTest(s: PanelState) { _state.value = s }
 
     // --- sign-in -------------------------------------------------------------------------------
 
@@ -76,17 +88,15 @@ class PanelViewModel(app: Application) : AndroidViewModel(app) {
         .onFailure { e -> say("Couldn't start sign-in: ${e.message}") }
         .getOrNull()
 
-    /** Called by the panel when Archivist redirects back to dev.luniko.thorsheet:/oauth2redirect. */
+    /** Called when Archivist redirects back to dev.luniko.thorsheet:/oauth2redirect. */
     fun handleRedirect(uri: Uri?): Boolean {
         if (!auth.isRedirect(uri)) return false
-        viewModelScope.launch { finishSignIn(uri!!) }
+        scope.launch {
+            runCatching { auth.completeSignIn(uri!!) }
+                .onSuccess { say("Signed in") }
+                .onFailure { e -> say("Sign-in failed: ${e.message}") }
+        }
         return true
-    }
-
-    private suspend fun finishSignIn(uri: Uri) {
-        runCatching { auth.completeSignIn(uri) }
-            .onSuccess { say("Signed in") }
-            .onFailure { e -> say("Sign-in failed: ${e.message}") }
     }
 
     fun signOut() {
@@ -98,13 +108,14 @@ class PanelViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- loading -------------------------------------------------------------------------------
 
-    fun refresh() = viewModelScope.launch {
+    fun refresh() = scope.launch {
         _state.update { it.copy(busy = true) }
+        compendium.forgetHomebrew()
         try {
             val list = repo.listCharacters()
             val chosen = _state.value.selectedId?.takeIf { id -> list.any { it.id == id } } ?: list.firstOrNull()?.id
             _state.update { it.copy(characters = list, selectedId = chosen) }
-            if (chosen != null) load(chosen) else say("No characters on this Archivist account yet")
+            if (chosen != null) load(chosen, withDetails = true) else say("No characters on this Archivist account yet")
         } catch (e: Exception) {
             handle(e)
         } finally {
@@ -115,18 +126,36 @@ class PanelViewModel(app: Application) : AndroidViewModel(app) {
     fun select(id: String) {
         prefs.edit().putString("selected", id).apply()
         queue.clear()
-        _state.update { it.copy(selectedId = id, pendingEdits = 0) }
-        viewModelScope.launch {
+        _state.update { it.copy(selectedId = id, pendingEdits = 0, details = null) }
+        scope.launch {
             _state.update { it.copy(busy = true) }
-            try { load(id) } catch (e: Exception) { handle(e) } finally { _state.update { it.copy(busy = false) } }
-            ScreenBus.post(ScreenBus.Event.OpenInWeb("#/characters/$id"))
+            try { load(id, withDetails = true) } catch (e: Exception) { handle(e) } finally { _state.update { it.copy(busy = false) } }
         }
     }
 
-    private suspend fun load(id: String) {
+    private suspend fun load(id: String, withDetails: Boolean) {
         val c = repo.getCharacter(id)
         show(c)
-        if (c.readOnly) say("Read-only: this character can't be changed from the panel")
+        if (c.readOnly) say("Read-only: this character can't be changed from here")
+        if (withDetails) loadDetails(c)
+    }
+
+    /** Spells, items, features and the slot table, from the compendium. Runs in the background. */
+    private fun loadDetails(c: LoadedCharacter) {
+        detailsJob?.cancel()
+        detailsJob = scope.launch {
+            _state.update { it.copy(detailsLoading = true) }
+            try {
+                val d = DetailsLoader.load(c.pc, compendium)
+                if (_state.value.character?.id == c.id) {
+                    _state.update { s -> s.copy(details = d, slotTotals = slotTotals(c.id, s.sheet, d)) }
+                }
+            } catch (e: Exception) {
+                handle(e, prefix = "Couldn't load spell and feature details")
+            } finally {
+                _state.update { it.copy(detailsLoading = false) }
+            }
+        }
     }
 
     private fun show(c: LoadedCharacter) {
@@ -134,7 +163,7 @@ class PanelViewModel(app: Application) : AndroidViewModel(app) {
         queue.forEach { it(pc) }
         localPc = pc
         val sheet = Sheet.from(pc, c.computed)
-        _state.update { it.copy(character = c, sheet = sheet, slotTotals = slotTotals(c.id, sheet)) }
+        _state.update { it.copy(character = c, sheet = sheet, slotTotals = slotTotals(c.id, sheet, it.details)) }
     }
 
     // --- editing -------------------------------------------------------------------------------
@@ -148,10 +177,10 @@ class PanelViewModel(app: Application) : AndroidViewModel(app) {
         queue += e
         _state.update { it.copy(sheet = Sheet.from(pc, c.computed), pendingEdits = queue.size) }
         saveJob?.cancel()
-        saveJob = viewModelScope.launch { delay(1200); flush() }
+        saveJob = scope.launch { delay(1200); flush() }
     }
 
-    fun flushNow() { saveJob?.cancel(); viewModelScope.launch { flush() } }
+    fun flushNow() { saveJob?.cancel(); scope.launch { flush() } }
 
     private suspend fun flush() = saveLock.withLock {
         val id = _state.value.character?.id ?: return@withLock
@@ -163,7 +192,6 @@ class PanelViewModel(app: Application) : AndroidViewModel(app) {
             queue.removeAll(batch.toSet())
             show(saved)
             ScreenBus.post(ScreenBus.Event.CharacterSaved)
-            if (_state.value.reloadTopAfterSave) ScreenBus.post(ScreenBus.Event.ReloadWeb)
         } catch (e: Exception) {
             // Drop the edits and show what Archivist really has, so the screen never lies.
             queue.removeAll(batch.toSet())
@@ -174,24 +202,29 @@ class PanelViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setReloadTop(on: Boolean) {
-        prefs.edit().putBoolean("reloadTop", on).apply()
-        _state.update { it.copy(reloadTopAfterSave = on) }
-    }
-
     // --- spell slot totals ---------------------------------------------------------------------
-    // get_character doesn't report slot counts, so totals come from the note's cache or are set here once.
+    // Order: a number set on the panel, then the class table, then the note's own cache.
 
-    private fun slotTotals(id: String, sheet: Sheet): Map<Int, Int> = (1..9).mapNotNull { level ->
+    private fun slotTotals(id: String, sheet: Sheet?, details: Details?): Map<Int, Int> = (1..9).mapNotNull { level ->
         val local = prefs.getInt("slots_${id}_$level", -1)
-        val total = if (local >= 0) local else sheet.slotTotalsStored[level] ?: 0
+        val total = when {
+            local >= 0 -> local
+            details?.slotTable?.containsKey(level) == true -> details.slotTable.getValue(level)
+            else -> sheet?.slotTotalsStored?.get(level) ?: 0
+        }
         if (total > 0) level to total else null
     }.toMap()
 
     fun setSlotTotal(level: Int, total: Int) {
         val c = _state.value.character ?: return
         prefs.edit().putInt("slots_${c.id}_$level", total.coerceIn(0, 9)).apply()
-        _state.value.sheet?.let { s -> _state.update { it.copy(slotTotals = slotTotals(c.id, s)) } }
+        _state.update { it.copy(slotTotals = slotTotals(c.id, it.sheet, it.details)) }
+    }
+
+    fun resetSlotTotals() {
+        val c = _state.value.character ?: return
+        prefs.edit().apply { (1..9).forEach { remove("slots_${c.id}_$it") } }.apply()
+        _state.update { it.copy(slotTotals = slotTotals(c.id, it.sheet, it.details)) }
     }
 
     // --- dice ----------------------------------------------------------------------------------
@@ -217,6 +250,7 @@ class PanelViewModel(app: Application) : AndroidViewModel(app) {
     private fun say(m: String) = _state.update { it.copy(message = m) }
 
     private fun handle(e: Exception, prefix: String? = null) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
         if (e is NotSignedInException) {
             _state.update { it.copy(signedIn = false) }
             say("Please sign in to Archivist again")

@@ -72,7 +72,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.luniko.thorsheet.ScreenBus
 import dev.luniko.thorsheet.data.Edits
 import dev.luniko.thorsheet.data.Sheet
 import dev.luniko.thorsheet.dice.Advantage
@@ -84,7 +83,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun PanelScreen(vm: PanelViewModel, openSignIn: (android.net.Uri) -> Unit) {
+fun PanelScreen(vm: Session, openSignIn: (android.net.Uri) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize()) {
@@ -100,7 +99,7 @@ fun PanelScreen(vm: PanelViewModel, openSignIn: (android.net.Uri) -> Unit) {
 }
 
 @Composable
-private fun SignIn(vm: PanelViewModel, open: (android.net.Uri) -> Unit) {
+private fun SignIn(vm: Session, open: (android.net.Uri) -> Unit) {
     val scope = rememberCoroutineScope()
     Column(
         Modifier.fillMaxSize().padding(28.dp),
@@ -122,7 +121,7 @@ private fun SignIn(vm: PanelViewModel, open: (android.net.Uri) -> Unit) {
 private val TABS = listOf("Vitals", "Roll", "Spells", "Log")
 
 @Composable
-private fun Signed(vm: PanelViewModel, s: PanelState) {
+private fun Signed(vm: Session, s: PanelState) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         Header(vm, s)
@@ -147,9 +146,10 @@ private fun Signed(vm: PanelViewModel, s: PanelState) {
 }
 
 @Composable
-private fun Header(vm: PanelViewModel, s: PanelState) {
+private fun Header(vm: Session, s: PanelState) {
     var pick by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -180,18 +180,11 @@ private fun Header(vm: PanelViewModel, s: PanelState) {
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Show this character on top") }, onClick = {
+                DropdownMenuItem(text = { Text("Open Archivist in the browser") }, onClick = {
                     menu = false
-                    s.selectedId?.let { ScreenBus.post(ScreenBus.Event.OpenInWeb("#/characters/$it")) }
+                    val url = s.character?.appUrl ?: "https://app.archivist.gg/"
+                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
                 })
-                DropdownMenuItem(text = { Text("Reload top screen") }, onClick = {
-                    menu = false; ScreenBus.post(ScreenBus.Event.ReloadWeb)
-                })
-                DropdownMenuItem(
-                    text = { Text("Reload top after each save") },
-                    trailingIcon = { Switch(checked = s.reloadTopAfterSave, onCheckedChange = null) },
-                    onClick = { vm.setReloadTop(!s.reloadTopAfterSave) },
-                )
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text("Sign out of the panel") }, onClick = { menu = false; vm.signOut() })
             }
@@ -234,7 +227,7 @@ private fun LastRoll(r: Roll) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VitalsTab(vm: PanelViewModel, s: PanelState, sheet: Sheet) {
+private fun VitalsTab(vm: Session, s: PanelState, sheet: Sheet) {
     val c = s.character!!.computed
     var amount by rememberSaveable { mutableStateOf("") }
 
@@ -380,7 +373,7 @@ private val ABILITIES = listOf("STR", "DEX", "CON", "INT", "WIS", "CHA")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RollTab(vm: PanelViewModel, s: PanelState) {
+private fun RollTab(vm: Session, s: PanelState) {
     val c = s.character!!.computed
     var expr by rememberSaveable { mutableStateOf("") }
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -468,7 +461,7 @@ private fun RollRow(name: String, bonus: Int, modifier: Modifier = Modifier.fill
 // --- Spells ------------------------------------------------------------------------------------
 
 @Composable
-private fun SpellsTab(vm: PanelViewModel, s: PanelState, sheet: Sheet) {
+private fun SpellsTab(vm: Session, s: PanelState, sheet: Sheet) {
     val c = s.character!!.computed
     var editSlots by remember { mutableStateOf(false) }
     var preparedOnly by rememberSaveable { mutableStateOf(false) }
@@ -501,7 +494,7 @@ private fun SpellsTab(vm: PanelViewModel, s: PanelState, sheet: Sheet) {
                 IconButton(onClick = { editSlots = true }) { Icon(Icons.Filled.Edit, "Set slot counts") }
             }
             if (s.slotTotals.isEmpty()) {
-                Text("No slot counts yet. Tap the pencil and set them once (Archivist doesn't report them).",
+                Text(if (s.detailsLoading) "Reading the class's slot table…" else "No spell slots. Tap the pencil to set them by hand.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -533,20 +526,33 @@ private fun SpellsTab(vm: PanelViewModel, s: PanelState, sheet: Sheet) {
                     enabled = !sp.alwaysPrepared,
                     onCheckedChange = { vm.edit(Edits.setPrepared(sp.slug, it)) },
                 )
-                Text(sp.name, Modifier.weight(1f))
-                TextButton(onClick = { vm.edit(Edits.concentrate(sp.slug)) }) { Text("Conc.") }
+                val info = s.details?.spells?.get(dev.luniko.thorsheet.data.CompendiumRepository.slugOf(sp.slug))
+                Column(Modifier.weight(1f)) {
+                    Text(info?.name ?: sp.name)
+                    info?.let {
+                        Text(
+                            listOf(if (it.level == 0) "Cantrip" else "Level ${it.level}", it.castingTime, it.range)
+                                .filter(String::isNotBlank).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (info == null || info.concentration) {
+                    TextButton(onClick = { vm.edit(Edits.concentrate(sp.slug)) }) { Text("Conc.") }
+                }
             }
         }
     }
 
-    if (editSlots) SlotDialog(s.slotTotals, onSet = vm::setSlotTotal, onDone = { editSlots = false })
+    if (editSlots) SlotDialog(s.slotTotals, onSet = vm::setSlotTotal, onReset = vm::resetSlotTotals, onDone = { editSlots = false })
 }
 
 @Composable
-private fun SlotDialog(current: Map<Int, Int>, onSet: (Int, Int) -> Unit, onDone: () -> Unit) {
+private fun SlotDialog(current: Map<Int, Int>, onSet: (Int, Int) -> Unit, onReset: () -> Unit, onDone: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDone,
         confirmButton = { TextButton(onClick = onDone) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onReset) { Text("Use class table") } },
         title = { Text("Spell slots per level") },
         text = {
             LazyColumn {
@@ -565,7 +571,7 @@ private fun SlotDialog(current: Map<Int, Int>, onSet: (Int, Int) -> Unit, onDone
 private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
 @Composable
-private fun LogTab(vm: PanelViewModel, s: PanelState) {
+private fun LogTab(vm: Session, s: PanelState) {
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {

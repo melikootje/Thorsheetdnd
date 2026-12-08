@@ -12,8 +12,8 @@ android {
         applicationId = "dev.luniko.thorsheet"
         minSdk = 30
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
         // AppAuth's redirect receiver listens on this scheme: dev.luniko.thorsheet:/oauth2redirect
         manifestPlaceholders["appAuthRedirectScheme"] = "dev.luniko.thorsheet"
     }
@@ -41,6 +41,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
 dependencies {
@@ -60,4 +61,9 @@ dependencies {
     implementation("org.yaml:snakeyaml:2.3")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.40.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.40.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
