@@ -193,10 +193,10 @@ private fun RollPage(vm: Session, s: PanelState) {
     Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp)) {
         DiceTray(
             s.rolls.firstOrNull(), s.advantage, vm::setAdvantage, vm::reroll,
-            Modifier.fillMaxWidth().height(124.dp),
+            Modifier.fillMaxWidth().height(112.dp),
         )
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(vertical = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             RollMode.entries.forEach { m ->
@@ -232,7 +232,7 @@ private fun DiceBuilder(vm: Session) {
     Column(Modifier.fillMaxSize()) {
         // 4 + 3 grid of real dice shapes, plus the modifier in the last slot.
         listOf(Dice.TRAY.take(4), Dice.TRAY.drop(4)).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { sides ->
                     DieButton(
                         sides, pool[sides] ?: 0,
@@ -243,7 +243,7 @@ private fun DiceBuilder(vm: Session) {
                 }
                 if (row.size == 3) {
                     Column(
-                        Modifier.weight(1f).height(70.dp)
+                        Modifier.weight(1f).height(62.dp)
                             .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp)),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     ) {
@@ -270,7 +270,7 @@ private fun DiceBuilder(vm: Session) {
             }
             Button(
                 onClick = { vm.rollPool(if (empty) mapOf(20 to 1) else pool, modifier) },
-                contentPadding = PaddingValues(horizontal = 26.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 6.dp),
             ) { Text(if (empty) "Roll d20" else "Roll", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
         }
     }

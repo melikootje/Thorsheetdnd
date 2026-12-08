@@ -111,12 +111,12 @@ fun DieButton(sides: Int, count: Int, onAdd: () -> Unit, onRemove: () -> Unit, m
                 onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onAdd() },
                 onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onRemove() },
             )
-            .padding(vertical = 6.dp),
+            .padding(vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             DieShape(
-                sides, if (sides == 100) "%" else "$sides", 40.dp,
+                sides, if (sides == 100) "%" else "$sides", 36.dp,
                 fill = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                 outline = MaterialTheme.colorScheme.primary,
                 textColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
@@ -156,12 +156,15 @@ fun DiceTray(
     LaunchedEffect(roll?.time) {
         if (roll == null) return@LaunchedEffect
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        tumbling = true
-        repeat(6) {
-            tumbleFaces = roll.faces.map { it.copy(value = Dice.die(it.sides)) }
-            delay(45)
+        try {
+            tumbling = true
+            repeat(5) {
+                tumbleFaces = roll.faces.map { it.copy(value = Dice.die(it.sides)) }
+                delay(45)
+            }
+        } finally {
+            tumbling = false
         }
-        tumbling = false
         pop.snapTo(1.25f)
         pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
     }
@@ -208,7 +211,7 @@ fun DiceTray(
             if (roll != null) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        if (tumbling) "…" else "${roll.total}",
+                        "${roll.total}",
                         fontSize = 46.sp, fontWeight = FontWeight.Bold,
                         color = when { roll.isCrit -> Crit; roll.isFumble -> Fumble; else -> MaterialTheme.colorScheme.primary },
                         modifier = Modifier.scale(pop.value),
