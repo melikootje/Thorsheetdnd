@@ -2,6 +2,8 @@ package dev.luniko.thorsheet.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.luniko.thorsheet.ThorSheetApp
@@ -116,7 +118,7 @@ data 1a2b3c>>>
         val sheet = Sheet.from(c.pc, c.computed)
         return PanelState(
             signedIn = true, characters = listOf(), selectedId = id, character = c, sheet = sheet, details = d,
-            slotTotals = mapOf(1 to 2), rolls = listOf(Dice.d20Test("Scimitar to hit", 6, dev.luniko.thorsheet.dice.Advantage.NORMAL)),
+            slotTotals = mapOf(1 to 2), rolls = listOf(Dice.pool(mapOf(6 to 2, 4 to 1), 3, dev.luniko.thorsheet.dice.Advantage.NORMAL, "2d6 + 1d4 + 3")),
         )
     }
 
@@ -136,6 +138,20 @@ data 1a2b3c>>>
     fun bottomScreen() {
         val s = session()
         compose.setContent { ThorTheme { PanelScreen(s) {} } }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/bottom.png")
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/bottom-roll.png")
+        fun tap(text: String) { compose.onAllNodesWithText(text)[0].performClick(); compose.waitForIdle() }
+        tap("d6"); tap("d6"); tap("d8")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/bottom-roll-pool.png")
+        tap("Attacks")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/bottom-attacks.png")
+        tap("Saves")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/bottom-saves.png")
+        tap("HP")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/bottom-hp.png")
+        tap("Spells")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/bottom-spells.png")
+        tap("Status")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/bottom-status.png")
     }
 }

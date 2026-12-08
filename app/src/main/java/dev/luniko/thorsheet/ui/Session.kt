@@ -233,13 +233,49 @@ class Session(
 
     fun rollTest(label: String, modifier: Int) = push(Dice.d20Test(label, modifier, _state.value.advantage))
 
-    fun rollExpression(label: String, expression: String) {
-        runCatching { Dice.roll(label, expression) }
+    fun rollPool(dice: Map<Int, Int>, modifier: Int, label: String? = null) =
+        push(Dice.pool(dice, modifier, _state.value.advantage, label))
+
+    /** Damage and other dice expressions. [critical] doubles the dice. */
+    fun rollExpression(label: String, expression: String, critical: Boolean = false) {
+        runCatching { Dice.roll(label, expression, critical) }
             .onSuccess(::push)
             .onFailure { say(it.message ?: "Can't roll that") }
     }
 
     private fun push(r: Roll) = _state.update { it.copy(rolls = (listOf(r) + it.rolls).take(50)) }
+
+    /** Re-throws the last roll the same way. */
+    fun reroll() {
+        val last = _state.value.rolls.firstOrNull() ?: return
+        val adv = _state.value.advantage
+        val r = when {
+            last.natural != null -> Dice.d20Test(last.label.substringBefore(" (").trim(), last.modifier, adv)
+            last.faces.isNotEmpty() -> runCatching {
+                Dice.roll(last.label.removeSuffix(" (crit)"), last.expression, last.label.endsWith("(crit)"))
+            }.getOrNull()
+            else -> null
+        } ?: return
+        push(r)
+    }
+
+    /**
+     * Casts a spell: spends the lowest free slot of its level or higher, starts concentration if
+     * it needs it, and rolls its damage if it has any.
+     */
+    fun cast(info: dev.luniko.thorsheet.data.SpellInfo) {
+        val s = _state.value
+        val sheet = s.sheet ?: return
+        if (info.level > 0) {
+            val level = dev.luniko.thorsheet.data.Rules.slotToSpend(info.level, s.slotTotals, sheet.slotsUsed)
+            if (level == null) { say("No spell slots left for ${info.name}"); return }
+            val total = s.slotTotals.getValue(level)
+            edit(dev.luniko.thorsheet.data.Edits.slotUsed(level, (sheet.slotsUsed[level] ?: 0) + 1, total))
+            if (level > info.level) say("${info.name} cast with a level $level slot")
+        }
+        if (info.concentration) edit(dev.luniko.thorsheet.data.Edits.concentrate(info.slug))
+        info.damageRoll?.let { rollExpression(info.name, it) }
+    }
 
     fun clearRolls() = _state.update { it.copy(rolls = emptyList()) }
 

@@ -32,6 +32,7 @@ import dev.luniko.thorsheet.data.Details
 import dev.luniko.thorsheet.data.ItemInfo
 import dev.luniko.thorsheet.data.Sheet
 import dev.luniko.thorsheet.data.SpellInfo
+import dev.luniko.thorsheet.data.Rules
 import dev.luniko.thorsheet.dice.Dice
 import dev.luniko.thorsheet.dice.Roll
 import kotlinx.coroutines.delay
@@ -365,8 +366,8 @@ private fun LazyListScope.actions(ctx: SheetContext) {
     item { SectionTitle("Attacks") }
     if (ctx.c.attacks.isEmpty()) item { Muted("No weapon attacks. Equip a weapon in Archivist.") }
     items(ctx.c.attacks) { (name, toHit) ->
-        val weapon = ctx.d?.items?.values?.firstOrNull { it.name.equals(name, true) && it.damageDice != null }
-        val damage = damageFor(ctx, name, weapon)
+        val weapon = Rules.weaponFor(ctx.d, name)
+        val damage = Rules.weaponDamage(ctx.c, ctx.d, name)
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
             Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -383,7 +384,8 @@ private fun LazyListScope.actions(ctx: SheetContext) {
                     contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Hit ${Dice.signed(toHit)}") }
                 Spacer(Modifier.width(4.dp))
                 damage?.let { (expr, type) ->
-                    OutlinedButton(onClick = { ctx.session.rollExpression("$name damage", expr) },
+                    val crit = ctx.state.rolls.firstOrNull()?.let { it.isCrit && it.label.startsWith("$name to hit") } == true
+                    OutlinedButton(onClick = { ctx.session.rollExpression("$name damage", expr, critical = crit) },
                         contentPadding = PaddingValues(horizontal = 10.dp)) {
                         Text(expr + (type?.let { " ${it.take(5)}." } ?: ""), maxLines = 1)
                     }
@@ -403,23 +405,6 @@ private fun LazyListScope.actions(ctx: SheetContext) {
             if (ctx.sheet.hp == 0) OutlinedButton(onClick = { ctx.session.rollTest("Death save", 0) }) { Text("Death save") }
         }
     }
-}
-
-/** Weapon damage: its die plus Str (Dex for finesse if higher, Dex for ranged). Unarmed: 1 + Str. */
-private fun damageFor(ctx: SheetContext, name: String, weapon: ItemInfo?): Pair<String, String?>? {
-    if (name.equals("Unarmed Strike", true)) {
-        val total = 1 + ctx.mod("STR")
-        return "${maxOf(total, 1)}" to "bludgeoning"
-    }
-    val dice = weapon?.damageDice ?: return null
-    val ranged = weapon.category?.contains("ranged", true) == true
-    val finesse = weapon.properties.any { it.equals("Finesse", true) }
-    val mod = when {
-        ranged -> ctx.mod("DEX")
-        finesse -> maxOf(ctx.mod("STR"), ctx.mod("DEX"))
-        else -> ctx.mod("STR")
-    }
-    return (dice + if (mod != 0) Dice.signed(mod) else "") to weapon.damageType
 }
 
 @Composable

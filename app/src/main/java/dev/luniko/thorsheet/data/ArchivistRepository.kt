@@ -101,6 +101,29 @@ object Edits {
         slots[level.toString()] = slot
     }
 
+    /**
+     * Long rest: full HP, no temp HP, slots back, concentration ends, one exhaustion level off,
+     * death saves cleared, Hit Dice back (all under 2024 rules, half under 2014).
+     */
+    fun longRest(hpMax: Int): PcEdit = { pc ->
+        val s = state(pc)
+        val hp = s.child("hp")
+        hp["current"] = hpMax
+        hp["temp"] = 0
+        (s["spell_slots"] as? MutableMap<String, Any?>)?.values?.forEach { (it as? MutableMap<String, Any?>)?.set("used", 0) }
+        (s["spell_slots_pact"] as? MutableMap<String, Any?>)?.set("used", 0)
+        s["concentration"] = null
+        (s["exhaustion"] as? Number)?.let { s["exhaustion"] = maxOf(0, it.toInt() - 1) }
+        s.remove("death_saves")
+        val edition2024 = pc["edition"]?.toString() == "2024"
+        (s["hit_dice"] as? MutableMap<String, Any?>)?.values?.forEach { d ->
+            val die = d as? MutableMap<String, Any?> ?: return@forEach
+            val used = (die["used"] as? Number)?.toInt() ?: 0
+            val total = (die["total"] as? Number)?.toInt() ?: used
+            die["used"] = if (edition2024) 0 else maxOf(0, used - maxOf(1, total / 2))
+        }
+    }
+
     fun endConcentration(): PcEdit = { pc -> state(pc)["concentration"] = null }
 
     fun concentrate(slug: String): PcEdit = { pc -> state(pc)["concentration"] = slug.removePrefix("[[").removeSuffix("]]") }
