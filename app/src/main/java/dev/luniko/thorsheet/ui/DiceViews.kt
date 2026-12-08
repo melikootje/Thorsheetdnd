@@ -216,9 +216,10 @@ fun DiceTray(
                         color = when { roll.isCrit -> Crit; roll.isFumble -> Fumble; else -> MaterialTheme.colorScheme.primary },
                         modifier = Modifier.scale(pop.value),
                     )
-                    Text(
-                        when { roll.isCrit -> "NATURAL 20"; roll.isFumble -> "NATURAL 1"; else -> roll.expression },
-                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                    if (roll.isCrit || roll.isFumble) Text(
+                        if (roll.isCrit) "NATURAL 20" else "NATURAL 1",
+                        fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        color = if (roll.isCrit) Crit else Fumble,
                     )
                 }
             }
