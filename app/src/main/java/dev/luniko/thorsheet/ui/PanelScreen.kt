@@ -84,11 +84,11 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun PanelScreen(vm: PanelViewModel, launchSignIn: (android.content.Intent) -> Unit) {
+fun PanelScreen(vm: PanelViewModel, openSignIn: (android.net.Uri) -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize()) {
-            if (!s.signedIn) SignIn(vm, launchSignIn) else Signed(vm, s)
+            if (!s.signedIn) SignIn(vm, openSignIn) else Signed(vm, s)
             s.message?.let { msg ->
                 Snackbar(
                     modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
@@ -100,7 +100,7 @@ fun PanelScreen(vm: PanelViewModel, launchSignIn: (android.content.Intent) -> Un
 }
 
 @Composable
-private fun SignIn(vm: PanelViewModel, launch: (android.content.Intent) -> Unit) {
+private fun SignIn(vm: PanelViewModel, open: (android.net.Uri) -> Unit) {
     val scope = rememberCoroutineScope()
     Column(
         Modifier.fillMaxSize().padding(28.dp),
@@ -115,7 +115,7 @@ private fun SignIn(vm: PanelViewModel, launch: (android.content.Intent) -> Unit)
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(20.dp))
-        Button(onClick = { scope.launch { vm.signInIntent()?.let(launch) } }) { Text("Sign in to Archivist") }
+        Button(onClick = { scope.launch { vm.signInUri()?.let(open) } }) { Text("Sign in to Archivist") }
     }
 }
 

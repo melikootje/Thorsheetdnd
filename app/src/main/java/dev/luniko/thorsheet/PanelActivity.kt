@@ -1,10 +1,14 @@
 package dev.luniko.thorsheet
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.browser.customtabs.CustomTabsIntent
 import dev.luniko.thorsheet.ui.PanelScreen
 import dev.luniko.thorsheet.ui.PanelViewModel
 import dev.luniko.thorsheet.ui.ThorTheme
@@ -13,14 +17,30 @@ import dev.luniko.thorsheet.ui.ThorTheme
 class PanelActivity : ComponentActivity() {
     private val vm: PanelViewModel by viewModels()
 
-    private val signIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        vm.completeSignIn(result.data)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Cold start straight from the sign-in redirect.
+        if (savedInstanceState == null) consumeRedirect(intent)
         setContent {
-            ThorTheme { PanelScreen(vm) { intent -> signIn.launch(intent) } }
+            ThorTheme { PanelScreen(vm, openSignIn = ::openInCustomTab) }
+        }
+    }
+
+    // singleTask: the redirect from the browser arrives here while the panel is already running.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        consumeRedirect(intent)
+    }
+
+    private fun consumeRedirect(intent: Intent?) {
+        if (vm.handleRedirect(intent?.data)) setIntent(Intent(this, PanelActivity::class.java))
+    }
+
+    private fun openInCustomTab(uri: Uri) {
+        try {
+            CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(this, uri)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "No browser found for Archivist sign-in", Toast.LENGTH_LONG).show()
         }
     }
 

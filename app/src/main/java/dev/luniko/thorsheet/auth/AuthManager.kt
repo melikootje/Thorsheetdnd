@@ -1,7 +1,6 @@
 package dev.luniko.thorsheet.auth
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,8 +74,11 @@ class AuthManager(context: Context, private val http: OkHttpClient) {
         )
     }
 
-    /** Returns the intent that opens Archivist's sign-in page in a Custom Tab. */
-    suspend fun createSignInIntent(): Intent {
+    /**
+     * Builds the sign-in address to open in a Custom Tab. The request (with its PKCE verifier) is
+     * kept on disk, so the redirect can be finished even if Android restarted the app meanwhile.
+     */
+    suspend fun createSignInUri(): Uri {
         val cfg = configuration()
         var registration = state.lastRegistrationResponse
         if (registration == null) {
@@ -94,8 +96,13 @@ class AuthManager(context: Context, private val http: OkHttpClient) {
             .setScope(SCOPE)
             .setAdditionalParameters(RESOURCE_PARAM)
             .build()
-        return service.getAuthorizationRequestIntent(request)
+        prefs.edit().putString("pendingRequest", request.jsonSerializeString()).apply()
+        return request.toUri()
     }
+
+    /** True for the redirect Archivist sends back after sign-in. */
+    fun isRedirect(uri: Uri?): Boolean =
+        uri != null && uri.scheme == REDIRECT.scheme && uri.path == REDIRECT.path
 
     private suspend fun register(request: RegistrationRequest): RegistrationResponse =
         suspendCancellableCoroutine { cont ->
@@ -105,15 +112,23 @@ class AuthManager(context: Context, private val http: OkHttpClient) {
             }
         }
 
-    /** Finishes sign-in with the result of the Custom Tab. */
-    suspend fun completeSignIn(data: Intent) {
-        val response = AuthorizationResponse.fromIntent(data)
-        val error = AuthorizationException.fromIntent(data)
-        state.update(response, error)
-        if (response == null) {
+    /** Finishes sign-in with the redirect address the browser handed back. */
+    suspend fun completeSignIn(redirect: Uri) {
+        val request = prefs.getString("pendingRequest", null)
+            ?.let { runCatching { AuthorizationRequest.jsonDeserialize(it) }.getOrNull() }
+            ?: throw IllegalStateException("No sign-in in progress. Tap Sign in again.")
+        prefs.edit().remove("pendingRequest").apply()
+
+        if (redirect.getQueryParameter("error") != null) {
+            val error = AuthorizationException.fromOAuthRedirect(redirect)
+            state.update(null as AuthorizationResponse?, error)
             save()
-            throw error ?: IllegalStateException("Sign-in was cancelled")
+            throw IllegalStateException(error.errorDescription ?: error.error ?: "Archivist refused the sign-in")
         }
+        check(redirect.getQueryParameter("state") == request.state) { "Sign-in answer didn't match. Tap Sign in again." }
+
+        val response = AuthorizationResponse.Builder(request).fromUri(redirect).build()
+        state.update(response, null)
         val tokenRequest = response.createTokenExchangeRequest(RESOURCE_PARAM)
         suspendCancellableCoroutine { cont ->
             service.performTokenRequest(tokenRequest, NoClientAuthentication.INSTANCE) { tokens, ex ->

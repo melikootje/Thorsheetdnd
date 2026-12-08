@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
 
@@ -38,6 +39,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Archivist's sign-in sends the browser back here: dev.luniko.thorsheet:/oauth2redirect.
+                 Handled by the panel itself, so it always returns to the panel's own task and screen. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dev.luniko.thorsheet" />
+            </intent-filter>
         </activity>
+
+        <!-- AppAuth's own redirect receiver would land in the top screen's task on a dual-screen
+             device and report "user cancelled flow". The panel handles the redirect instead. -->
+        <activity
+            android:name="net.openid.appauth.RedirectUriReceiverActivity"
+            tools:node="remove" />
     </application>
 </manifest>

@@ -12,8 +12,8 @@ android {
         applicationId = "dev.luniko.thorsheet"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         // AppAuth's redirect receiver listens on this scheme: dev.luniko.thorsheet:/oauth2redirect
         manifestPlaceholders["appAuthRedirectScheme"] = "dev.luniko.thorsheet"
     }
@@ -55,6 +55,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("net.openid:appauth:0.11.1")
+    implementation("androidx.browser:browser:1.8.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.yaml:snakeyaml:2.3")
 

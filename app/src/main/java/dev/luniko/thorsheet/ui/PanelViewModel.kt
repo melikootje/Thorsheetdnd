@@ -2,7 +2,7 @@ package dev.luniko.thorsheet.ui
 
 import android.app.Application
 import android.content.Context
-import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.luniko.thorsheet.ScreenBus
@@ -72,13 +72,19 @@ class PanelViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- sign-in -------------------------------------------------------------------------------
 
-    suspend fun signInIntent(): Intent? = runCatching { auth.createSignInIntent() }
+    suspend fun signInUri(): Uri? = runCatching { auth.createSignInUri() }
         .onFailure { e -> say("Couldn't start sign-in: ${e.message}") }
         .getOrNull()
 
-    fun completeSignIn(data: Intent?) = viewModelScope.launch {
-        if (data == null) { say("Sign-in cancelled"); return@launch }
-        runCatching { auth.completeSignIn(data) }
+    /** Called by the panel when Archivist redirects back to dev.luniko.thorsheet:/oauth2redirect. */
+    fun handleRedirect(uri: Uri?): Boolean {
+        if (!auth.isRedirect(uri)) return false
+        viewModelScope.launch { finishSignIn(uri!!) }
+        return true
+    }
+
+    private suspend fun finishSignIn(uri: Uri) {
+        runCatching { auth.completeSignIn(uri) }
             .onSuccess { say("Signed in") }
             .onFailure { e -> say("Sign-in failed: ${e.message}") }
     }
