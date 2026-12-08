@@ -266,7 +266,7 @@ private fun VitalsTab(vm: Session, s: PanelState, sheet: Sheet) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(
                             value = amount, onValueChange = { v -> amount = v.filter(Char::isDigit).take(3) },
-                            label = { Text("Amount") }, singleLine = true, modifier = Modifier.width(110.dp),
+                            label = { Text("Amt") }, singleLine = true, modifier = Modifier.width(76.dp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         )
                         Button(onClick = {
@@ -274,11 +274,11 @@ private fun VitalsTab(vm: Session, s: PanelState, sheet: Sheet) {
                             val fromTemp = minOf(n, sheet.tempHp)
                             setHp(sheet.hp - (n - fromTemp), sheet.tempHp - fromTemp)
                             amount = ""
-                        }, modifier = Modifier.weight(1f)) { Text("Damage") }
+                        }, modifier = Modifier.weight(1.3f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Damage", maxLines = 1, softWrap = false) }
                         OutlinedButton(onClick = {
                             val n = amount.toIntOrNull() ?: return@OutlinedButton
                             setHp(minOf(sheet.hpMax, sheet.hp + n)); amount = ""
-                        }, modifier = Modifier.weight(1f)) { Text("Heal") }
+                        }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Heal", maxLines = 1) }
                         OutlinedButton(onClick = {
                             val n = amount.toIntOrNull() ?: return@OutlinedButton
                             setHp(sheet.hp, maxOf(sheet.tempHp, n)); amount = ""

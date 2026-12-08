@@ -54,7 +54,7 @@ fun SheetScreen(session: Session, openSignIn: (android.net.Uri) -> Unit) {
             }
             else -> Box(Modifier.fillMaxSize()) {
                 FullSheet(session, s, c.computed, sheet, s.details)
-                RollToast(s.rolls.firstOrNull(), Modifier.align(Alignment.TopEnd).padding(8.dp))
+                RollToast(s.rolls.firstOrNull(), Modifier.align(Alignment.BottomEnd).padding(10.dp))
                 s.message?.let { msg ->
                     Snackbar(
                         modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp).widthIn(max = 520.dp),
@@ -254,12 +254,12 @@ private fun LazyListScope.abilities(ctx: SheetContext) {
         val mod = ctx.mod(abbr)
         val save = ctx.c.saves[abbr]
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 3.dp)
+            Modifier.fillMaxWidth().padding(vertical = 2.dp)
                 .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(8.dp)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
-                Modifier.weight(1f).clickable { ctx.session.rollTest("$name check", mod) }.padding(6.dp),
+                Modifier.weight(1f).clickable { ctx.session.rollTest("$name check", mod) }.padding(horizontal = 6.dp, vertical = 3.dp),
             ) {
                 Text(abbr, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -270,7 +270,7 @@ private fun LazyListScope.abilities(ctx: SheetContext) {
             }
             if (save != null) {
                 Column(
-                    Modifier.clickable { ctx.session.rollTest("$name save", save) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    Modifier.clickable { ctx.session.rollTest("$name save", save) }.padding(horizontal = 8.dp, vertical = 3.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text("Save", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
