@@ -17,7 +17,7 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - name: Test and build
-        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug -Droborazzi.test.record=true
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: ThorSheet-debug-apk
