@@ -177,7 +177,7 @@ fun DiceTray(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                roll?.label ?: "Tap dice to build a roll",
+                roll?.let { "${it.label}  ↻" } ?: "Tap dice to build a roll",
                 style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
@@ -212,7 +212,7 @@ fun DiceTray(
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         "${roll.total}",
-                        fontSize = 46.sp, fontWeight = FontWeight.Bold,
+                        fontSize = 40.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold,
                         color = when { roll.isCrit -> Crit; roll.isFumble -> Fumble; else -> MaterialTheme.colorScheme.primary },
                         modifier = Modifier.scale(pop.value),
                     )
@@ -223,7 +223,6 @@ fun DiceTray(
                 }
             }
         }
-        if (roll != null) Text("Tap to roll again", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
